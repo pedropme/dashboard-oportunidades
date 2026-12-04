@@ -301,6 +301,67 @@ def normalizar(col):
     )
 
 
+# Cores do relatório de volume que o Pedro usa como referência.
+_GRAF_META = "#4A7C87"   # azul-petróleo
+_GRAF_REAL = "#C0392B"   # vermelho
+_GRAF_FONTE = "Segoe UI, Arial, sans-serif"
+_GRAF_MESES = ["01", "02", "03", "04", "05", "06",
+               "07", "08", "09", "10", "11", "12"]
+
+
+def grafico_meta_mes(metas, realizados, monetario=False):
+    """Meta x Realizado mês a mês, de um produto só.
+
+    Segue a fonte e as cores do relatório de volume: série de referência em
+    azul-petróleo, série do ano corrente em vermelho, valor escrito sobre
+    cada ponto.
+    """
+    linhas = []
+    for i, mes in enumerate(_GRAF_MESES):
+        for serie, valores in (("Meta", metas), ("Realizado", realizados)):
+            v = valores[i]
+            linhas.append({
+                "Mês": mes,
+                "Série": serie,
+                "Valor": 0.0 if pd.isna(v) else float(v),
+            })
+    dados = pd.DataFrame(linhas)
+
+    cores = alt.Scale(domain=["Meta", "Realizado"],
+                      range=[_GRAF_META, _GRAF_REAL])
+    fmt = ",.0f" if monetario else ".0f"
+
+    base = alt.Chart(dados).encode(
+        x=alt.X("Mês:O", title=None,
+                axis=alt.Axis(labelColor="#4A90B8", labelFontSize=12,
+                              labelFont=_GRAF_FONTE, grid=False,
+                              domainColor="#D9D9D9", tickColor="#D9D9D9")),
+        y=alt.Y("Valor:Q", title=None,
+                axis=alt.Axis(labelColor="#4A90B8", labelFontSize=12,
+                              labelFont=_GRAF_FONTE, gridColor="#EDEDED",
+                              domain=False, ticks=False, format=fmt)),
+        # Legenda acima da área de plotagem: dentro dela, encobria a linha.
+        color=alt.Color("Série:N", scale=cores,
+                        legend=alt.Legend(title=None, orient="top",
+                                          direction="horizontal",
+                                          labelFont=_GRAF_FONTE,
+                                          labelFontSize=12,
+                                          symbolType="square",
+                                          symbolSize=120)),
+    )
+
+    linha = base.mark_line(strokeWidth=2.5, point=alt.OverlayMarkDef(
+        size=70, filled=True, stroke="white", strokeWidth=1.5))
+    rotulo = base.mark_text(
+        dy=-14, fontSize=11, fontWeight="bold", font=_GRAF_FONTE,
+    ).encode(
+        text=alt.Text("Valor:Q", format=fmt),
+        color=alt.Color("Série:N", scale=cores, legend=None),
+    )
+
+    return (linha + rotulo).properties(height=300).configure_view(stroke=None)
+
+
 def soma_meta(valores):
     """Soma meses de meta ignorando célula vazia.
 
@@ -1453,11 +1514,26 @@ with tab1:
         .fillna("Sem produto cadastrado nesta oportunidade")
     )
 
+    # Contato do cliente: celular quando houver (81% do cadastro), senão o
+    # telefone fixo. Casa pelo documento, que é a chave do cadastro.
+    _contato = clientes[[COL_DOC, "Celular", "Telefone Fixo"]].copy()
+    _contato["Contato"] = (
+        _contato["Celular"].fillna(_contato["Telefone Fixo"])
+        .astype(str).str.strip().replace({"nan": "", "None": ""})
+    )
+    _contato = (
+        _contato[_contato["Contato"] != ""]
+        .drop_duplicates(subset=[COL_DOC])[[COL_DOC, "Contato"]]
+    )
+    df_detail = df_detail.merge(_contato, on=COL_DOC, how="left")
+    df_detail["Contato"] = df_detail["Contato"].fillna("")
+
     tabela_opp = (
         df_detail[
             [
                 "Cliente",
                 COL_DOC,
+                "Contato",
                 "NM_MUN",
                 "SIGLA_UF",
                 COL_VEND,
@@ -2363,9 +2439,28 @@ with tab3:
             _lrq4 = _lr_out + _lr_nov + _lr_dez
 
             with st.expander(f"{_lprod}"):
-                st.markdown(f"### {_lprod}")
-
                 _l_is_mon = _lprod in ["IMPLEMENTO", "USADOS"]
+
+                _lc_nome, _lc_graf = st.columns([3, 1.4], vertical_alignment="center")
+                with _lc_nome:
+                    st.markdown(f"### {_lprod}")
+                with _lc_graf:
+                    _lver_grafico = st.toggle(
+                        "Mostrar gráfico", key=f"graf_loja_{loja_matriz}_{_lprod}"
+                    )
+
+                if _lver_grafico:
+                    st.altair_chart(
+                        grafico_meta_mes(
+                            [_ljan, _lfev, _lmar, _labr, _lmai, _ljun,
+                             _ljul, _lago, _lset, _lout, _lnov, _ldez],
+                            [_lr_jan, _lr_fev, _lr_mar, _lr_abr, _lr_mai, _lr_jun,
+                             _lr_jul, _lr_ago, _lr_set, _lr_out, _lr_nov, _lr_dez],
+                            monetario=_l_is_mon,
+                        ),
+                        use_container_width=True,
+                    )
+
                 if _l_is_mon:
                     _lfmt = lambda x: (
                         "R$ " + f"{round(x):,}".replace(",", ".")
@@ -3020,12 +3115,28 @@ with tab3:
             # =================================================
             with st.expander(f"{produto}"):
 
-                st.markdown(f"""
-                ### {produto}
-                """)
-
                 # Formatting helpers para este produto
                 is_monetary = produto in ["IMPLEMENTO", "USADOS"]
+
+                _c_nome, _c_graf = st.columns([3, 1.4], vertical_alignment="center")
+                with _c_nome:
+                    st.markdown(f"### {produto}")
+                with _c_graf:
+                    _ver_grafico = st.toggle(
+                        "Mostrar gráfico", key=f"graf_cons_{consultor_matriz}_{produto}"
+                    )
+
+                if _ver_grafico:
+                    st.altair_chart(
+                        grafico_meta_mes(
+                            [jan, fev, mar, abr, mai, jun,
+                             jul, ago, setm, out, nov, dez],
+                            [r_jan, r_fev, r_mar, r_abr, r_mai, r_jun,
+                             r_jul, r_ago, r_set, r_out, r_nov, r_dez],
+                            monetario=is_monetary,
+                        ),
+                        use_container_width=True,
+                    )
 
                 if is_monetary:
                     fmt_fn = lambda x: (
