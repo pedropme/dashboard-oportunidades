@@ -309,21 +309,24 @@ _GRAF_MESES = ["01", "02", "03", "04", "05", "06",
                "07", "08", "09", "10", "11", "12"]
 
 
-def grafico_meta_mes(metas, realizados, monetario=False):
-    """Meta x Realizado mês a mês, de um produto só.
+def grafico_meta_mes(metas, realizados, monetario=False, acumulado=True):
+    """Meta x Realizado de um produto só, acumulado ou mês a mês.
 
     Segue a fonte e as cores do relatório de volume: série de referência em
     azul-petróleo, série do ano corrente em vermelho, valor escrito sobre
-    cada ponto.
+    cada ponto. Mês sem meta entra como zero, para a linha não quebrar.
     """
     linhas = []
-    for i, mes in enumerate(_GRAF_MESES):
-        for serie, valores in (("Meta", metas), ("Realizado", realizados)):
+    for serie, valores in (("Meta", metas), ("Realizado", realizados)):
+        corrido = 0.0
+        for i, mes in enumerate(_GRAF_MESES):
             v = valores[i]
+            v = 0.0 if pd.isna(v) else float(v)
+            corrido += v
             linhas.append({
                 "Mês": mes,
                 "Série": serie,
-                "Valor": 0.0 if pd.isna(v) else float(v),
+                "Valor": corrido if acumulado else v,
             })
     dados = pd.DataFrame(linhas)
 
@@ -2450,6 +2453,14 @@ with tab3:
                     )
 
                 if _lver_grafico:
+                    _lmodo = st.radio(
+                        "Visualização do gráfico",
+                        options=["Acumulado", "Mês a mês"],
+                        index=0,
+                        horizontal=True,
+                        label_visibility="collapsed",
+                        key=f"grafmodo_loja_{loja_matriz}_{_lprod}",
+                    )
                     st.altair_chart(
                         grafico_meta_mes(
                             [_ljan, _lfev, _lmar, _labr, _lmai, _ljun,
@@ -2457,6 +2468,7 @@ with tab3:
                             [_lr_jan, _lr_fev, _lr_mar, _lr_abr, _lr_mai, _lr_jun,
                              _lr_jul, _lr_ago, _lr_set, _lr_out, _lr_nov, _lr_dez],
                             monetario=_l_is_mon,
+                            acumulado=(_lmodo == "Acumulado"),
                         ),
                         use_container_width=True,
                     )
@@ -3127,6 +3139,14 @@ with tab3:
                     )
 
                 if _ver_grafico:
+                    _modo = st.radio(
+                        "Visualização do gráfico",
+                        options=["Acumulado", "Mês a mês"],
+                        index=0,
+                        horizontal=True,
+                        label_visibility="collapsed",
+                        key=f"grafmodo_cons_{consultor_matriz}_{produto}",
+                    )
                     st.altair_chart(
                         grafico_meta_mes(
                             [jan, fev, mar, abr, mai, jun,
@@ -3134,6 +3154,7 @@ with tab3:
                             [r_jan, r_fev, r_mar, r_abr, r_mai, r_jun,
                              r_jul, r_ago, r_set, r_out, r_nov, r_dez],
                             monetario=is_monetary,
+                            acumulado=(_modo == "Acumulado"),
                         ),
                         use_container_width=True,
                     )
